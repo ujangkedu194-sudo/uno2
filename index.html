@@ -1,0 +1,1402 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNO Multiplayer P2P - 2 Pemain Online</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS CDN untuk Koneksi WebRTC Peer-to-Peer (Tanpa Firebase) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Variabel Warna Klasik UNO */
+        :root {
+            --uno-red: #e53935;
+            --uno-blue: #1e88e5;
+            --uno-green: #43a047;
+            --uno-yellow: #fdd835;
+            --uno-black: #18181b;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at center, #1b6b46 0%, #0f3d28 60%, #072015 100%);
+            color: #f8fafc;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        .font-uno {
+            font-family: 'Fredoka', 'Inter', sans-serif;
+        }
+
+        /* Latar Meja Felt Hijau Gelap */
+        .felt-table {
+            background-image:
+                radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0),
+                radial-gradient(circle at center, #1d734b 0%, #0f3d28 62%, #061c12 100%);
+            background-size: 24px 24px, 100% 100%;
+            box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.65);
+        }
+
+        /* Desain Kartu UNO Klasik Autentik */
+        .uno-card {
+            position: relative;
+            width: 82px;
+            height: 124px;
+            border-radius: 12px;
+            background: #ffffff;
+            padding: 5px;
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.3);
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, opacity 0.2s ease, filter 0.2s ease;
+            flex-shrink: 0;
+            cursor: default;
+        }
+
+        @media (min-width: 640px) {
+            .uno-card {
+                width: 98px;
+                height: 148px;
+                border-radius: 14px;
+                padding: 6px;
+            }
+        }
+
+        .uno-card.small {
+            width: 48px;
+            height: 74px;
+            border-radius: 8px;
+            padding: 3px;
+        }
+
+        @media (min-width: 640px) {
+            .uno-card.small {
+                width: 60px;
+                height: 92px;
+                border-radius: 10px;
+                padding: 4px;
+            }
+        }
+
+        .uno-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .uno-card.red .uno-card-inner { background: linear-gradient(145deg, #ef5350, #e53935 55%, #b71c1c); }
+        .uno-card.blue .uno-card-inner { background: linear-gradient(145deg, #42a5f5, #1e88e5 55%, #0d47a1); }
+        .uno-card.green .uno-card-inner { background: linear-gradient(145deg, #66bb6a, #43a047 55%, #1b5e20); }
+        .uno-card.yellow .uno-card-inner { background: linear-gradient(145deg, #ffee58, #fdd835 55%, #f57f17); }
+        .uno-card.wild .uno-card-inner { background: linear-gradient(145deg, #2d2d32, #111114 70%, #000000); }
+
+        /* Oval putih miring di tengah */
+        .uno-oval {
+            position: absolute;
+            width: 88%;
+            height: 68%;
+            background: #ffffff;
+            border-radius: 50%;
+            transform: rotate(-28deg);
+            box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.14);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .uno-card.wild .uno-oval {
+            background: #18181b;
+            border: 3px solid #ffffff;
+            overflow: hidden;
+        }
+
+        /* 4 Kuadran Warna untuk Wild & +4 */
+        .wild-quadrant {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+        }
+        .wild-q-red { background: #e53935; }
+        .wild-q-blue { background: #1e88e5; }
+        .wild-q-yellow { background: #fdd835; }
+        .wild-q-green { background: #43a047; }
+
+        /* Angka/Ikon Besar di Tengah */
+        .uno-center-value {
+            position: relative;
+            z-index: 2;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 2.3rem;
+            line-height: 1;
+            transform: rotate(28deg) skewX(-6deg);
+            text-shadow: 2px 2px 0 rgba(0,0,0,0.85), -1px -1px 0 rgba(0,0,0,0.35);
+        }
+
+        @media (min-width: 640px) {
+            .uno-center-value {
+                font-size: 2.8rem;
+            }
+        }
+
+        .uno-card.red .uno-center-value { color: #e53935; }
+        .uno-card.blue .uno-center-value { color: #1e88e5; }
+        .uno-card.green .uno-center-value { color: #43a047; }
+        .uno-card.yellow .uno-center-value { color: #fdd835; text-shadow: 2px 2px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.65); }
+        .uno-card.wild .uno-center-value { color: #ffffff; font-size: 1.9rem; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; }
+
+        /* Angka/Ikon Kecil di Sudut */
+        .uno-corner {
+            position: absolute;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 0.9rem;
+            color: #ffffff;
+            text-shadow: 1px 1px 0 rgba(0,0,0,0.85);
+            z-index: 3;
+            line-height: 1;
+        }
+
+        @media (min-width: 640px) {
+            .uno-corner { font-size: 1.05rem; }
+        }
+
+        .uno-corner.top-left { top: 5px; left: 6px; }
+        .uno-corner.bottom-right { bottom: 5px; right: 6px; transform: rotate(180deg); }
+
+        /* Punggung Kartu UNO Autentik (Hitam + Oval Merah + Tulisan Kuning Miring) */
+        .uno-card.back .uno-card-inner {
+            background: linear-gradient(145deg, #232327, #0b0b0e);
+        }
+        .uno-back-oval {
+            width: 86%;
+            height: 66%;
+            background: linear-gradient(145deg, #e53935, #b71c1c);
+            border-radius: 50%;
+            transform: rotate(-28deg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 3px solid #fdd835;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.55);
+        }
+        .uno-back-text {
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            color: #fdd835;
+            font-size: 1.35rem;
+            letter-spacing: -0.5px;
+            text-shadow: 2px 2px 0 #000, -1px -1px 0 #000;
+            transform: skewX(-8deg);
+        }
+        .uno-card.small .uno-back-text {
+            font-size: 0.78rem;
+            text-shadow: 1px 1px 0 #000;
+        }
+        .uno-card.small .uno-back-oval {
+            border-width: 2px;
+        }
+
+        /* Interaksi Kartu di Tangan */
+        .hand-card {
+            margin-left: -26px;
+        }
+        .hand-card:first-child {
+            margin-left: 0;
+        }
+        @media (min-width: 640px) {
+            .hand-card { margin-left: -20px; }
+        }
+
+        .hand-card.playable {
+            cursor: pointer;
+            box-shadow: 0 0 18px rgba(253, 216, 53, 0.8), 0 6px 14px rgba(0, 0, 0, 0.45);
+        }
+        .hand-card.playable:hover {
+            transform: translateY(-24px) scale(1.08) !important;
+            z-index: 50 !important;
+            box-shadow: 0 18px 30px rgba(0, 0, 0, 0.55), 0 0 0 3px #fdd835;
+        }
+        .hand-card.unplayable {
+            opacity: 0.58;
+            filter: saturate(0.75);
+        }
+
+        /* Animasi */
+        @keyframes cardPopIn {
+            0% { transform: scale(0.7) rotate(-18deg) translateY(-24px); opacity: 0; }
+            100% { transform: scale(1) rotate(var(--card-rot, 0deg)) translateY(0); opacity: 1; }
+        }
+        .animate-play-card {
+            animation: cardPopIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes pulseUno {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.85); }
+            50% { transform: scale(1.08); box-shadow: 0 0 24px 8px rgba(253, 216, 53, 0.7); }
+        }
+        .btn-uno-pulse {
+            animation: pulseUno 1.1s infinite;
+        }
+
+        @keyframes spinSlow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .ring-spin {
+            animation: spinSlow 18s linear infinite;
+        }
+
+        /* Custom Scrollbar untuk tangan pemain */
+        .hand-scroll::-webkit-scrollbar { height: 6px; }
+        .hand-scroll::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); border-radius: 999px; }
+        .hand-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 999px; }
+
+        /* Canvas Konfeti */
+        #confetti-canvas {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="felt-table min-h-screen flex flex-col">
+
+    <!-- Canvas Konfeti Kemenangan -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- Wadah Toast Notifikasi -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[90] flex flex-col items-center gap-2 pointer-events-none w-[92%] max-w-md"></div>
+
+    <!-- ========================================== -->
+    <!-- LAYAR LOBI AWAL                            -->
+    <!-- ========================================== -->
+    <div id="lobby-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/35 backdrop-blur-sm overflow-y-auto">
+        <div class="w-full max-w-md bg-gradient-to-b from-[#134d33]/95 to-[#0a2d1d]/95 border-2 border-[#fdd835]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center my-auto">
+            <!-- Logo UNO Elegan -->
+            <div class="flex justify-center mb-4">
+                <div class="w-40 h-24 bg-gradient-to-br from-[#e53935] to-[#b71c1c] border-4 border-[#fdd835] rounded-2xl shadow-xl flex items-center justify-center transform -rotate-6">
+                    <span class="font-uno text-5xl font-bold text-[#fdd835] tracking-tight" style="-webkit-text-stroke: 2px #000; text-shadow: -3px 3px 0 #000;">UNO</span>
+                </div>
+            </div>
+
+            <h1 class="text-2xl font-bold text-white mb-1">Multiplayer Online P2P</h1>
+            <p class="text-emerald-200/80 text-sm mb-5">Tanpa Firebase • Langsung Terhubung (WebRTC)</p>
+
+            <!-- Status Koneksi PeerJS -->
+            <div class="inline-flex items-center gap-2 bg-black/35 border border-white/10 px-3.5 py-1.5 rounded-full text-xs font-semibold mb-5">
+                <span id="lobby-status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                <span id="lobby-status-text" class="text-emerald-100">Siap membuat atau bergabung ke room</span>
+            </div>
+
+            <!-- Input Nama Pemain -->
+            <div class="mb-4 text-left">
+                <label for="player-name-input" class="block text-xs font-bold uppercase tracking-wider text-[#fdd835] mb-1.5">Nama Anda</label>
+                <input id="player-name-input" type="text" maxlength="16" placeholder="Contoh: Budi" 
+                    class="w-full px-4 py-3 rounded-xl bg-black/40 border border-white/20 text-white placeholder-white/40 focus:outline-none focus:border-[#fdd835] font-semibold transition">
+            </div>
+
+            <!-- Tombol Buat Room Baru -->
+            <button id="btn-create-room" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#e53935] to-[#ef5350] hover:from-[#d32f2f] hover:to-[#e53935] text-white font-bold text-lg shadow-lg border-b-4 border-[#8e0000] active:translate-y-0.5 transition cursor-pointer mb-4">
+                + Buat Room Baru
+            </button>
+
+            <div class="flex items-center my-4">
+                <div class="flex-1 h-px bg-white/15"></div>
+                <span class="px-3 text-xs text-white/60 font-semibold">ATAU GABUNG ROOM</span>
+                <div class="flex-1 h-px bg-white/15"></div>
+            </div>
+
+            <!-- Form Gabung Room -->
+            <div class="flex gap-2 mb-5">
+                <input id="room-code-input" type="text" maxlength="6" placeholder="KODE 6 HURUF" 
+                    class="flex-1 px-4 py-3 rounded-xl bg-black/40 border border-white/20 text-white placeholder-white/40 focus:outline-none focus:border-[#fdd835] font-bold uppercase tracking-widest text-center">
+                <button id="btn-join-room" class="px-6 py-3 rounded-xl bg-gradient-to-r from-[#fdd835] to-[#f9a825] hover:from-[#ffee58] hover:to-[#fbc02d] text-black font-bold shadow-lg border-b-4 border-[#c17900] active:translate-y-0.5 transition cursor-pointer">
+                    Gabung
+                </button>
+            </div>
+
+            <!-- Tombol Panduan -->
+            <button id="btn-open-guide" class="text-xs sm:text-sm text-emerald-200 hover:text-[#fdd835] font-semibold underline underline-offset-4 transition cursor-pointer">
+                📖 Cara Bermain / Panduan
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL PANDUAN CARA BERMAIN                 -->
+    <!-- ========================================== -->
+    <div id="guide-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#0f3d28] border-2 border-[#fdd835]/60 rounded-3xl p-6 max-w-md w-full shadow-2xl text-left max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-bold text-[#fdd835]">📖 Cara Bermain UNO P2P</h2>
+                <button id="btn-close-guide" class="text-white/70 hover:text-white text-2xl font-bold leading-none cursor-pointer">&times;</button>
+            </div>
+            <ul class="space-y-2.5 text-sm text-emerald-50/90 list-disc pl-5">
+                <li><strong>Tanpa Firebase / Database:</strong> Koneksi menggunakan WebRTC (PeerJS) langsung antara HP/Komputer Anda dan teman.</li>
+                <li><strong>Cara Main Bersama:</strong> Pemain 1 klik <em>Buat Room Baru</em>, lalu kirimkan <strong>Link Undangan</strong> atau <strong>Kode 6 Huruf</strong> ke Pemain 2.</li>
+                <li><strong>Aturan Dasar:</strong> Cocokkan kartu berdasarkan <strong>warna</strong> atau <strong>angka/simbol</strong> yang sama dengan kartu teratas di meja.</li>
+                <li><strong>Mode 2 Pemain:</strong> Kartu <strong>Reverse (⇄)</strong> berfungsi sama seperti <strong>Skip (⊘)</strong>, sehingga giliran langsung kembali ke Anda.</li>
+                <li><strong>Kartu Wild &amp; +4:</strong> Dapat dimainkan kapan saja dan Anda bebas memilih warna aktif berikutnya.</li>
+                <li><strong>Tombol UNO!:</strong> Saat kartu Anda tersisa 1 atau 2, tekan tombol <strong>UNO!</strong> untuk memberi tahu lawan.</li>
+                <li><strong>Ambil Kartu:</strong> Klik tumpukan kartu hitam di tengah jika tidak ada kartu yang cocok.</li>
+            </ul>
+            <button id="btn-close-guide-bottom" class="mt-6 w-full py-2.5 rounded-xl bg-[#fdd835] text-black font-bold hover:bg-[#ffee58] transition cursor-pointer">
+                Mengerti
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- AREA RUANG PERMAINAN                       -->
+    <!-- ========================================== -->
+    <div id="game-screen" class="hidden flex-col justify-between min-h-screen h-screen w-full relative overflow-hidden">
+
+        <!-- BAR ATAS: Logo, Kode Room, Status Koneksi & Suara -->
+        <header class="w-full px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 bg-black/35 backdrop-blur-md border-b border-white/10 z-20">
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="bg-[#e53935] border-2 border-[#fdd835] rounded-full px-2.5 py-0.5 shadow -rotate-6">
+                    <span class="font-uno font-bold text-[#fdd835] text-base sm:text-lg">UNO</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-black/40 border border-white/15 px-2.5 py-1 rounded-full">
+                    <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-yellow-400"></span>
+                    <span id="conn-label" class="text-[11px] sm:text-xs font-semibold text-white/90 hidden sm:inline">Menunggu</span>
+                    <span class="text-white/30 hidden sm:inline">|</span>
+                    <span id="display-room-code" class="text-xs sm:text-sm font-black tracking-widest text-[#fdd835]">------</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button id="btn-copy-code" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-semibold text-white border border-white/15 transition cursor-pointer" title="Salin Kode Room">
+                    📋 <span class="hidden md:inline">Salin Kode</span>
+                </button>
+                <button id="btn-copy-link" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-semibold text-[#fdd835] border border-white/15 transition cursor-pointer" title="Salin Link Undangan">
+                    🔗 <span class="hidden sm:inline">Salin Link</span>
+                </button>
+                <button id="btn-toggle-sound" class="p-1.5 sm:p-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm sm:text-base border border-white/15 transition cursor-pointer" title="Suara On/Off">
+                    🔊
+                </button>
+            </div>
+        </header>
+
+        <!-- AREA LAWAN (Tangan Tertutup) -->
+        <section class="w-full flex flex-col items-center pt-2 px-2 z-10">
+            <div class="flex items-center gap-2.5 bg-black/40 border border-white/15 px-3.5 py-1 rounded-full mb-1.5">
+                <span id="opp-turn-dot" class="w-2.5 h-2.5 rounded-full bg-gray-400"></span>
+                <span id="opponent-name" class="text-xs sm:text-sm font-bold text-white">Menunggu lawan...</span>
+                <span id="opponent-card-count" class="text-[11px] sm:text-xs text-emerald-300 font-semibold">(0 kartu)</span>
+                <span id="opponent-uno-badge" class="hidden bg-[#e53935] text-white text-[10px] font-black italic px-2 py-0.5 rounded-full border border-[#fdd835] animate-bounce">UNO!</span>
+            </div>
+            <div id="opponent-hand" class="flex items-center justify-center min-h-[78px] sm:min-h-[94px]">
+                <!-- Punggung kartu lawan dirender di sini -->
+            </div>
+        </section>
+
+        <!-- AREA TENGAH: Status Giliran, Draw Pile, Discard Pile & Tombol UNO -->
+        <main class="flex-1 flex flex-col items-center justify-center relative px-2">
+            <!-- Banner Status Giliran -->
+            <div id="turn-banner" class="mb-3 sm:mb-4 px-5 py-1.5 rounded-full bg-black/50 border border-white/20 text-xs sm:text-sm font-bold tracking-wide shadow-lg text-center transition-all">
+                Menunggu pemain kedua bergabung...
+            </div>
+
+            <!-- Meja Tengah -->
+            <div class="relative flex items-center justify-center gap-6 sm:gap-12 p-5 sm:p-9 rounded-full border-4 border-white/10 bg-black/15">
+                <!-- Cincin Putaran Halus -->
+                <svg class="ring-spin absolute inset-0 w-full h-full pointer-events-none opacity-25" viewBox="0 0 200 200">
+                    <circle cx="100" cy="100" r="95" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="14 10" />
+                </svg>
+
+                <!-- Draw Pile (Ambil Kartu) -->
+                <div class="flex flex-col items-center gap-2 z-10">
+                    <div id="draw-deck" class="uno-card back cursor-pointer hover:scale-105 active:scale-95 transition transform shadow-2xl" title="Klik untuk ambil 1 kartu">
+                        <div class="uno-card-inner">
+                            <div class="uno-back-oval">
+                                <span class="uno-back-text">UNO</span>
+                            </div>
+                        </div>
+                    </div>
+                    <span id="deck-count" class="text-[11px] font-bold text-white/90 bg-black/50 px-2.5 py-0.5 rounded-full border border-white/10">108 kartu</span>
+                </div>
+
+                <!-- Discard Pile (Kartu Teratas) -->
+                <div class="flex flex-col items-center gap-2 z-10">
+                    <div id="discard-pile" class="relative flex items-center justify-center min-w-[82px] min-h-[124px] sm:min-w-[98px] sm:min-h-[148px]">
+                        <!-- Kartu teratas dirender di sini -->
+                    </div>
+                    <div class="flex items-center gap-1.5 bg-black/55 px-3 py-0.5 rounded-full border border-white/15">
+                        <span id="active-color-dot" class="w-3 h-3 rounded-full bg-gray-400 border border-white"></span>
+                        <span id="active-color-text" class="text-[11px] font-bold uppercase tracking-wider">WARNA: -</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bar Aksi: Tombol Lewati (jika habis ambil kartu cocok) & Tombol UNO! -->
+            <div class="mt-3 sm:mt-4 flex items-center justify-center gap-3 min-h-[46px] z-20">
+                <button id="btn-pass-turn" class="hidden px-5 py-2 rounded-full bg-white/15 hover:bg-white/25 border-2 border-white/40 text-white font-bold text-sm shadow-lg transition cursor-pointer">
+                    Lewati Giliran ➔
+                </button>
+                <button id="btn-call-uno" class="hidden px-7 py-2 rounded-full bg-gradient-to-r from-[#e53935] to-[#f4511e] text-white font-uno font-bold italic text-xl tracking-wider border-4 border-[#fdd835] shadow-2xl btn-uno-pulse cursor-pointer">
+                    UNO!
+                </button>
+            </div>
+        </main>
+
+        <!-- AREA PEMAIN (Tangan Sendiri) -->
+        <footer class="w-full flex flex-col items-center pb-2 sm:pb-3 z-20">
+            <div class="w-full max-w-5xl flex items-center justify-between px-3 mb-1">
+                <div class="flex items-center gap-2 bg-black/45 border border-white/15 px-3 py-1 rounded-full">
+                    <span id="my-turn-dot" class="w-2.5 h-2.5 rounded-full bg-gray-400"></span>
+                    <span id="my-name-display" class="text-xs sm:text-sm font-bold text-white">Anda</span>
+                    <span id="my-card-count" class="text-xs text-[#fdd835] font-semibold">(0)</span>
+                </div>
+                <div id="helper-text" class="text-[11px] sm:text-xs text-emerald-100 font-medium bg-black/40 px-3 py-1 rounded-full truncate max-w-[60%]">
+                    Bagikan kode room untuk mulai
+                </div>
+            </div>
+
+            <div id="player-hand" class="hand-scroll w-full max-w-5xl flex items-end justify-start sm:justify-center overflow-x-auto pt-7 pb-3 px-6 min-h-[164px] sm:min-h-[190px]">
+                <!-- Kartu pemain dirender di sini -->
+            </div>
+        </footer>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL PEMILIH WARNA (WILD / +4)            -->
+    <!-- ========================================== -->
+    <div id="color-picker-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#0f3d28] border-2 border-[#fdd835] rounded-3xl p-6 text-center shadow-2xl max-w-xs w-full">
+            <h2 class="text-xl font-bold text-white mb-4">Pilih Warna Aktif</h2>
+            <div class="grid grid-cols-2 gap-3">
+                <button data-color="red" class="color-choice h-20 rounded-2xl bg-[#e53935] hover:bg-[#ef5350] border-4 border-white font-bold text-white shadow-lg transition transform hover:scale-105 cursor-pointer">MERAH</button>
+                <button data-color="blue" class="color-choice h-20 rounded-2xl bg-[#1e88e5] hover:bg-[#42a5f5] border-4 border-white font-bold text-white shadow-lg transition transform hover:scale-105 cursor-pointer">BIRU</button>
+                <button data-color="green" class="color-choice h-20 rounded-2xl bg-[#43a047] hover:bg-[#66bb6a] border-4 border-white font-bold text-white shadow-lg transition transform hover:scale-105 cursor-pointer">HIJAU</button>
+                <button data-color="yellow" class="color-choice h-20 rounded-2xl bg-[#fdd835] hover:bg-[#ffee58] border-4 border-white font-bold text-black shadow-lg transition transform hover:scale-105 cursor-pointer">KUNING</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL KEMENANGAN & REMATCH                 -->
+    <!-- ========================================== -->
+    <div id="winner-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-gradient-to-b from-[#134d33] to-[#0a2d1d] border-4 border-[#fdd835] rounded-3xl p-7 text-center shadow-2xl max-w-sm w-full">
+            <div id="winner-emoji" class="text-6xl mb-2">🏆</div>
+            <h2 id="winner-title" class="text-3xl font-black text-[#fdd835] mb-1">Selamat!</h2>
+            <p id="winner-subtitle" class="text-white/90 font-semibold mb-4">Anda memenangkan pertandingan!</p>
+            <div class="bg-black/35 rounded-2xl p-3 mb-5 border border-white/10">
+                <div class="text-xs text-emerald-200 uppercase tracking-wider font-semibold">Skor Kartu Sisa Lawan</div>
+                <div id="winner-score" class="text-2xl font-black text-white mt-0.5">0 Poin</div>
+            </div>
+            <button id="btn-rematch" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#fdd835] to-[#f9a825] hover:from-[#ffee58] hover:to-[#fbc02d] text-black font-black text-lg shadow-lg border-b-4 border-[#c17900] active:translate-y-0.5 transition cursor-pointer">
+                🔄 Main Lagi (Rematch)
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- LOGIKA GAME & PEERJS (WEBRTC P2P)          -->
+    <!-- ========================================== -->
+    <script>
+        // ==========================================
+        // KONSTANTA & STATE GLOBAL
+        // ==========================================
+        const PEER_PREFIX = 'uno-p2p-';
+        const COLOR_NAMES = { red: 'MERAH', blue: 'BIRU', green: 'HIJAU', yellow: 'KUNING' };
+        const COLOR_HEX = { red: '#e53935', blue: '#1e88e5', green: '#43a047', yellow: '#fdd835' };
+
+        let peer = null;
+        let conn = null;
+        let isHost = false;
+        let roomCode = '';
+        let myName = 'Pemain';
+        let soundEnabled = true;
+        let pendingWildCardIndex = null;
+        let confettiAnimId = null;
+
+        // State lengkap HANYA disimpan oleh Host (Otoritas Permainan)
+        let hostState = null;
+
+        // View state yang diterima & dirender oleh masing-masing pemain (tanpa membocorkan kartu lawan)
+        let currentView = null;
+
+        const el = (id) => document.getElementById(id);
+
+        // ==========================================
+        // EFEK SUARA (WEB AUDIO API - TANPA FILE EKSTERNAL)
+        // ==========================================
+        let audioCtx = null;
+        function getAudioCtx() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+
+        function playBeep(freq, duration = 0.12, type = 'sine', gainVal = 0.12, delay = 0) {
+            if (!soundEnabled) return;
+            try {
+                const ctx = getAudioCtx();
+                if (!ctx) return;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+                gain.gain.setValueAtTime(gainVal, ctx.currentTime + delay);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(ctx.currentTime + delay);
+                osc.stop(ctx.currentTime + delay + duration);
+            } catch (e) {}
+        }
+
+        function playSound(name) {
+            if (name === 'play') {
+                playBeep(520, 0.08, 'triangle', 0.14);
+                playBeep(680, 0.07, 'sine', 0.08, 0.04);
+            } else if (name === 'draw') {
+                playBeep(300, 0.08, 'sine', 0.12);
+                playBeep(240, 0.09, 'triangle', 0.08, 0.05);
+            } else if (name === 'uno') {
+                playBeep(587, 0.12, 'square', 0.08);
+                playBeep(880, 0.22, 'square', 0.09, 0.11);
+            } else if (name === 'win') {
+                playBeep(523, 0.14, 'triangle', 0.14, 0);
+                playBeep(659, 0.14, 'triangle', 0.14, 0.13);
+                playBeep(784, 0.14, 'triangle', 0.14, 0.26);
+                playBeep(1046, 0.35, 'triangle', 0.16, 0.39);
+            }
+        }
+
+        // ==========================================
+        // TOAST & UTILITAS UI
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const container = el('toast-container');
+            const div = document.createElement('div');
+            const bgClass =
+                type === 'error' ? 'bg-red-700/95 border-red-300' :
+                type === 'uno' ? 'bg-gradient-to-r from-[#e53935] to-[#f9a825] border-white font-black' :
+                type === 'success' ? 'bg-emerald-700/95 border-emerald-300' :
+                'bg-black/85 border-white/25';
+
+            div.className = `px-4 py-2 rounded-full border text-white text-xs sm:text-sm font-semibold shadow-2xl text-center transition-all duration-300 ${bgClass}`;
+            div.textContent = message;
+            container.appendChild(div);
+
+            setTimeout(() => {
+                div.style.opacity = '0';
+                div.style.transform = 'translateY(-10px)';
+                setTimeout(() => div.remove(), 300);
+            }, 2600);
+        }
+
+        function setConnectionStatus(status, text) {
+            const dot = el('conn-dot');
+            const label = el('conn-label');
+            const lobbyDot = el('lobby-status-dot');
+            const lobbyText = el('lobby-status-text');
+
+            if (status === 'connected') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+                lobbyDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+            } else if (status === 'waiting') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse';
+                lobbyDot.className = 'w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse';
+            } else {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+                lobbyDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+            }
+            label.textContent = text;
+            lobbyText.textContent = text;
+        }
+
+        function copyToClipboard(text, successMsg) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => showToast(successMsg, 'success'))
+                    .catch(() => fallbackCopy(text, successMsg));
+            } else {
+                fallbackCopy(text, successMsg);
+            }
+        }
+
+        function fallbackCopy(text, successMsg) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (e) {
+                showToast('Gagal menyalin otomatis. Kode: ' + roomCode, 'error');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars[Math.floor(Math.random() * chars.length)];
+            }
+            return code;
+        }
+
+        // ==========================================
+        // KONFETI CANVAS
+        // ==========================================
+        function startConfetti() {
+            const canvas = el('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const colors = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#ffffff'];
+            const pieces = Array.from({ length: 120 }, () => ({
+                x: Math.random() * canvas.width,
+                y: Math.random() * -canvas.height,
+                w: Math.random() * 10 + 6,
+                h: Math.random() * 6 + 4,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                vy: Math.random() * 3.5 + 2.5,
+                vx: (Math.random() - 0.5) * 2.5,
+                rot: Math.random() * 360,
+                vr: (Math.random() - 0.5) * 8
+            }));
+
+            function loop() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                for (const p of pieces) {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rot += p.vr;
+                    if (p.y > canvas.height + 20) {
+                        p.y = -20;
+                        p.x = Math.random() * canvas.width;
+                    }
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate((p.rot * Math.PI) / 180);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                    ctx.restore();
+                }
+                confettiAnimId = requestAnimationFrame(loop);
+            }
+            stopConfetti();
+            loop();
+        }
+
+        function stopConfetti() {
+            if (confettiAnimId) {
+                cancelAnimationFrame(confettiAnimId);
+                confettiAnimId = null;
+            }
+            const canvas = el('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // ==========================================
+        // LOGIKA DECK STANDAR 108 KARTU UNO
+        // ==========================================
+        function createDeck() {
+            const colors = ['red', 'blue', 'green', 'yellow'];
+            const deck = [];
+            for (const color of colors) {
+                deck.push({ color, value: '0' });
+                for (let n = 1; n <= 9; n++) {
+                    deck.push({ color, value: String(n) });
+                    deck.push({ color, value: String(n) });
+                }
+                for (const act of ['skip', 'reverse', 'draw2']) {
+                    deck.push({ color, value: act });
+                    deck.push({ color, value: act });
+                }
+            }
+            for (let i = 0; i < 4; i++) {
+                deck.push({ color: 'wild', value: 'wild' });
+                deck.push({ color: 'wild', value: 'draw4' });
+            }
+            return shuffle(deck);
+        }
+
+        function shuffle(arr) {
+            const a = [...arr];
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        function canPlayCard(card, topCard, activeColor) {
+            if (!card || !topCard) return false;
+            if (card.color === 'wild') return true;
+            if (card.color === activeColor) return true;
+            if (card.value === topCard.value) return true;
+            return false;
+        }
+
+        function calculateHandScore(hand) {
+            return hand.reduce((sum, c) => {
+                if (c.value === 'wild' || c.value === 'draw4') return sum + 50;
+                if (c.value === 'skip' || c.value === 'reverse' || c.value === 'draw2') return sum + 20;
+                return sum + parseInt(c.value, 10);
+            }, 0);
+        }
+
+        function getCardSymbol(value) {
+            if (value === 'skip') return '⊘';
+            if (value === 'reverse') return '⇄';
+            if (value === 'draw2') return '+2';
+            if (value === 'draw4') return '+4';
+            if (value === 'wild') return '★';
+            return value;
+        }
+
+        function getCardLabel(card) {
+            const colorTxt = card.color === 'wild' ? 'Wild' : COLOR_NAMES[card.color];
+            const valTxt =
+                card.value === 'skip' ? 'Skip' :
+                card.value === 'reverse' ? 'Reverse' :
+                card.value === 'draw2' ? '+2' :
+                card.value === 'draw4' ? '+4' :
+                card.value === 'wild' ? 'Ganti Warna' :
+                card.value;
+            return `${colorTxt} ${valTxt}`;
+        }
+
+        // ==========================================
+        // RENDER ELEMEN KARTU HTML
+        // ==========================================
+        function createCardElement(card, extraClass = '') {
+            const div = document.createElement('div');
+            div.className = `uno-card ${card.color} ${extraClass}`;
+            const sym = getCardSymbol(card.value);
+
+            let ovalContent = `<div class="uno-center-value">${sym}</div>`;
+            if (card.color === 'wild') {
+                ovalContent = `
+                    <div class="wild-quadrant">
+                        <div class="wild-q-red"></div>
+                        <div class="wild-q-blue"></div>
+                        <div class="wild-q-green"></div>
+                        <div class="wild-q-yellow"></div>
+                    </div>
+                    <div class="uno-center-value">${sym}</div>
+                `;
+            }
+
+            div.innerHTML = `
+                <div class="uno-card-inner">
+                    <div class="uno-corner top-left">${sym}</div>
+                    <div class="uno-oval">${ovalContent}</div>
+                    <div class="uno-corner bottom-right">${sym}</div>
+                </div>
+            `;
+            return div;
+        }
+
+        // ==========================================
+        // KONEKSI PEERJS (WEBRTC P2P TANPA FIREBASE)
+        // ==========================================
+        function cleanupPeer() {
+            if (conn) {
+                try { conn.close(); } catch (e) {}
+                conn = null;
+            }
+            if (peer) {
+                try { peer.destroy(); } catch (e) {}
+                peer = null;
+            }
+        }
+
+        function enterGameScreen(code) {
+            el('lobby-screen').classList.add('hidden');
+            el('game-screen').classList.remove('hidden');
+            el('game-screen').classList.add('flex');
+            el('display-room-code').textContent = code;
+        }
+
+        // HOST: Membuat Room Baru
+        function createRoom() {
+            myName = el('player-name-input').value.trim() || 'Pemain 1';
+            roomCode = generateRoomCode();
+            isHost = true;
+
+            cleanupPeer();
+            setConnectionStatus('waiting', 'Membuat room...');
+
+            const peerId = PEER_PREFIX + roomCode;
+            peer = new Peer(peerId);
+
+            peer.on('open', () => {
+                enterGameScreen(roomCode);
+                setConnectionStatus('waiting', 'Menunggu Lawan...');
+                showToast(`Room ${roomCode} siap! Bagikan kode atau link.`, 'success');
+
+                // Inisialisasi state awal sambil menunggu guest
+                hostState = createInitialHostState(myName, 'Menunggu lawan...', 'waiting');
+                broadcastState('Menunggu pemain kedua bergabung...', 'info', null);
+            });
+
+            peer.on('connection', (incomingConn) => {
+                // Maksimal 2 pemain
+                if (conn && conn.open) {
+                    incomingConn.on('open', () => {
+                        incomingConn.send({ type: 'error', message: 'Room sudah penuh (maksimal 2 pemain).' });
+                        setTimeout(() => incomingConn.close(), 300);
+                    });
+                    return;
+                }
+
+                conn = incomingConn;
+                setupHostConnectionHandlers(conn);
+            });
+
+            peer.on('error', (err) => {
+                console.error('PeerJS Host Error:', err);
+                if (err.type === 'unavailable-id') {
+                    showToast('Kode room sudah dipakai, mencoba kode baru...', 'error');
+                    createRoom();
+                } else {
+                    setConnectionStatus('error', 'Terputus');
+                    showToast('Koneksi PeerJS bermasalah: ' + err.type, 'error');
+                }
+            });
+        }
+
+        function setupHostConnectionHandlers(activeConn) {
+            activeConn.on('open', () => {
+                setConnectionStatus('connected', 'Terhubung');
+            });
+
+            activeConn.on('data', (data) => {
+                if (!data || !data.type) return;
+                if (data.type === 'join') {
+                    const guestName = (data.name || 'Pemain 2').slice(0, 16);
+                    hostState = createInitialHostState(myName, guestName, 'playing');
+                    showToast(`${guestName} bergabung! Permainan dimulai.`, 'success');
+                    broadcastState(`${guestName} bergabung! Permainan dimulai.`, 'success', 'play');
+                } else if (data.type === 'action') {
+                    handleHostAction('guest', data.action, data.payload || {});
+                }
+            });
+
+            activeConn.on('close', () => {
+                setConnectionStatus('error', 'Terputus');
+                showToast('Lawan terputus dari permainan.', 'error');
+                if (hostState) {
+                    hostState.status = 'waiting';
+                    broadcastState('Lawan terputus. Menunggu lawan...', 'error', null);
+                }
+            });
+        }
+
+        // GUEST: Bergabung ke Room Host
+        function joinRoom(codeOverride = null) {
+            myName = el('player-name-input').value.trim() || 'Pemain 2';
+            const rawCode = (codeOverride || el('room-code-input').value || '').trim().toUpperCase();
+            if (rawCode.length < 4) {
+                return showToast('Masukkan kode room 6 karakter yang valid.', 'error');
+            }
+
+            roomCode = rawCode;
+            isHost = false;
+
+            cleanupPeer();
+            setConnectionStatus('waiting', 'Menghubungkan...');
+
+            peer = new Peer();
+
+            peer.on('open', () => {
+                const targetPeerId = PEER_PREFIX + roomCode;
+                conn = peer.connect(targetPeerId, { reliable: true });
+
+                const timeout = setTimeout(() => {
+                    if (!conn || !conn.open) {
+                        setConnectionStatus('error', 'Gagal terhubung');
+                        showToast('Room tidak ditemukan atau Host offline.', 'error');
+                    }
+                }, 9000);
+
+                conn.on('open', () => {
+                    clearTimeout(timeout);
+                    enterGameScreen(roomCode);
+                    setConnectionStatus('connected', 'Terhubung');
+                    conn.send({ type: 'join', name: myName });
+                    showToast(`Berhasil bergabung ke room ${roomCode}!`, 'success');
+                });
+
+                conn.on('data', (data) => {
+                    if (!data || !data.type) return;
+                    if (data.type === 'error') {
+                        showToast(data.message, 'error');
+                    } else if (data.type === 'state') {
+                        currentView = data.view;
+                        if (data.toast) showToast(data.toast, data.toastType || 'info');
+                        if (data.sound) playSound(data.sound);
+                        renderView(currentView);
+                    }
+                });
+
+                conn.on('close', () => {
+                    clearTimeout(timeout);
+                    setConnectionStatus('error', 'Terputus');
+                    showToast('Koneksi ke Host terputus.', 'error');
+                });
+
+                conn.on('error', (err) => {
+                    clearTimeout(timeout);
+                    console.error('Conn error:', err);
+                    setConnectionStatus('error', 'Terputus');
+                    showToast('Gagal terhubung ke Host.', 'error');
+                });
+            });
+
+            peer.on('error', (err) => {
+                console.error('PeerJS Guest Error:', err);
+                setConnectionStatus('error', 'Gagal terhubung');
+                if (err.type === 'peer-unavailable') {
+                    showToast(`Room "${roomCode}" tidak ditemukan! Pastikan kode benar.`, 'error');
+                } else {
+                    showToast('Error koneksi: ' + err.type, 'error');
+                }
+            });
+        }
+
+        // ==========================================
+        // OTORITAS PERMAINAN DI SISI HOST
+        // ==========================================
+        function createInitialHostState(hostName, guestName, status) {
+            const deck = createDeck();
+            const hostHand = deck.splice(0, 7);
+            const guestHand = deck.splice(0, 7);
+
+            // Pastikan kartu pertama bukan Wild Draw Four (+4) dan sebaiknya bukan Wild
+            let firstIdx = deck.findIndex(c => c.color !== 'wild');
+            if (firstIdx === -1) firstIdx = 0;
+            const firstCard = deck.splice(firstIdx, 1)[0];
+
+            return {
+                status, // waiting | playing | finished
+                hostName,
+                guestName,
+                deck,
+                discardPile: [firstCard],
+                activeColor: firstCard.color,
+                hostHand,
+                guestHand,
+                turn: 'host',
+                hasDrawnThisTurn: false,
+                hostUno: false,
+                guestUno: false,
+                winner: null,
+                winnerScore: 0
+            };
+        }
+
+        // Membuat view aman agar tidak ada pemain yang menerima isi kartu tangan lawan
+        function buildPlayerView(role) {
+            const isRoleHost = role === 'host';
+            const myHand = isRoleHost ? hostState.hostHand : hostState.guestHand;
+            const oppHand = isRoleHost ? hostState.guestHand : hostState.hostHand;
+            const topCard = hostState.discardPile[hostState.discardPile.length - 1];
+
+            return {
+                role,
+                status: hostState.status,
+                myName: isRoleHost ? hostState.hostName : hostState.guestName,
+                oppName: isRoleHost ? hostState.guestName : hostState.hostName,
+                myHand: myHand,
+                oppCardCount: oppHand.length,
+                deckCount: hostState.deck.length,
+                topCard,
+                activeColor: hostState.activeColor,
+                turn: hostState.turn,
+                hasDrawnThisTurn: hostState.hasDrawnThisTurn && hostState.turn === role,
+                myUno: isRoleHost ? hostState.hostUno : hostState.guestUno,
+                oppUno: isRoleHost ? hostState.guestUno : hostState.hostUno,
+                winner: hostState.winner,
+                winnerScore: hostState.winnerScore
+            };
+        }
+
+        function broadcastState(toast = null, toastType = 'info', sound = null) {
+            if (!isHost || !hostState) return;
+
+            // Update tampilan Host sendiri
+            currentView = buildPlayerView('host');
+            if (toast) showToast(toast, toastType);
+            if (sound) playSound(sound);
+            renderView(currentView);
+
+            // Kirim view terfilter ke Guest (kartu Host tetap rahasia)
+            if (conn && conn.open) {
+                conn.send({
+                    type: 'state',
+                    view: buildPlayerView('guest'),
+                    toast,
+                    toastType,
+                    sound
+                });
+            }
+        }
+
+        function drawCards(targetHand, count) {
+            for (let i = 0; i < count; i++) {
+                if (hostState.deck.length === 0) {
+                    if (hostState.discardPile.length <= 1) break;
+                    const top = hostState.discardPile.pop();
+                    hostState.deck = shuffle(hostState.discardPile);
+                    hostState.discardPile = [top];
+                }
+                if (hostState.deck.length > 0) {
+                    targetHand.push(hostState.deck.pop());
+                }
+            }
+        }
+
+        function handleHostAction(role, action, payload) {
+            if (!hostState) return;
+
+            // Aksi Rematch dapat dilakukan saat status finished
+            if (action === 'rematch') {
+                hostState = createInitialHostState(hostState.hostName, hostState.guestName, 'playing');
+                broadcastState('Pertandingan baru dimulai! 🔄', 'success', 'play');
+                return;
+            }
+
+            if (hostState.status !== 'playing') return;
+
+            const isActorHost = role === 'host';
+            const actorName = isActorHost ? hostState.hostName : hostState.guestName;
+            const actorHand = isActorHost ? hostState.hostHand : hostState.guestHand;
+            const oppRole = isActorHost ? 'guest' : 'host';
+            const oppHand = isActorHost ? hostState.guestHand : hostState.hostHand;
+            const oppName = isActorHost ? hostState.guestName : hostState.hostName;
+
+            // Tombol UNO! boleh ditekan saat kartu 1 atau 2
+            if (action === 'callUno') {
+                if (actorHand.length <= 2) {
+                    if (isActorHost) hostState.hostUno = true;
+                    else hostState.guestUno = true;
+                    broadcastState(`${actorName} berteriak UNO! 🔔`, 'uno', 'uno');
+                }
+                return;
+            }
+
+            // Validasi giliran untuk aksi kartu
+            if (hostState.turn !== role) return;
+
+            if (action === 'playCard') {
+                const idx = payload.index;
+                const card = actorHand[idx];
+                const topCard = hostState.discardPile[hostState.discardPile.length - 1];
+                if (!card || !canPlayCard(card, topCard, hostState.activeColor)) return;
+
+                const chosenColor = card.color === 'wild'
+                    ? (['red', 'blue', 'green', 'yellow'].includes(payload.chosenColor) ? payload.chosenColor : 'red')
+                    : card.color;
+
+                // Keluarkan kartu
+                actorHand.splice(idx, 1);
+                hostState.discardPile.push(card);
+                hostState.activeColor = chosenColor;
+                hostState.hasDrawnThisTurn = false;
+
+                let msg = `${actorName} memainkan ${getCardLabel(card)}!`;
+                let nextTurn = oppRole;
+
+                // Efek kartu aksi (2 Pemain: Reverse = Skip)
+                if (card.value === 'skip' || card.value === 'reverse') {
+                    nextTurn = role;
+                    msg += ` Giliran tetap di ${actorName}.`;
+                } else if (card.value === 'draw2') {
+                    drawCards(oppHand, 2);
+                    nextTurn = role;
+                    msg += ` ${oppName} ambil +2 kartu!`;
+                    if (isActorHost) hostState.guestUno = false; else hostState.hostUno = false;
+                } else if (card.value === 'draw4') {
+                    drawCards(oppHand, 4);
+                    nextTurn = role;
+                    msg += ` ${oppName} ambil +4 kartu!`;
+                    if (isActorHost) hostState.guestUno = false; else hostState.hostUno = false;
+                }
+
+                // Reset status UNO jika kartu masih > 2
+                if (actorHand.length > 2) {
+                    if (isActorHost) hostState.hostUno = false; else hostState.guestUno = false;
+                }
+
+                // Cek Kemenangan
+                if (actorHand.length === 0) {
+                    hostState.status = 'finished';
+                    hostState.winner = role;
+                    hostState.winnerScore = calculateHandScore(oppHand);
+                    broadcastState(`🏆 ${actorName} memenangkan pertandingan!`, 'success', 'win');
+                } else {
+                    hostState.turn = nextTurn;
+                    broadcastState(msg, 'info', 'play');
+                }
+            } else if (action === 'drawCard') {
+                if (hostState.hasDrawnThisTurn) return;
+                drawCards(actorHand, 1);
+                if (isActorHost) hostState.hostUno = false; else hostState.guestUno = false;
+
+                const drawn = actorHand[actorHand.length - 1];
+                const topCard = hostState.discardPile[hostState.discardPile.length - 1];
+
+                if (canPlayCard(drawn, topCard, hostState.activeColor)) {
+                    hostState.hasDrawnThisTurn = true;
+                    broadcastState(`${actorName} mengambil 1 kartu.`, 'info', 'draw');
+                } else {
+                    hostState.hasDrawnThisTurn = false;
+                    hostState.turn = oppRole;
+                    broadcastState(`${actorName} mengambil kartu & melewati giliran.`, 'info', 'draw');
+                }
+            } else if (action === 'passTurn') {
+                if (!hostState.hasDrawnThisTurn) return;
+                hostState.hasDrawnThisTurn = false;
+                hostState.turn = oppRole;
+                broadcastState(`${actorName} melewati giliran.`, 'info', null);
+            }
+        }
+
+        // Pengirim aksi universal (Host eksekusi langsung, Guest kirim via PeerJS)
+        function sendAction(action, payload = {}) {
+            if (isHost) {
+                handleHostAction('host', action, payload);
+            } else if (conn && conn.open) {
+                conn.send({ type: 'action', action, payload });
+            } else {
+                showToast('Belum terhubung ke Host.', 'error');
+            }
+        }
+
+        // ==========================================
+        // RENDER TAMPILAN DARI VIEW STATE
+        // ==========================================
+        function renderView(view) {
+            if (!view) return;
+            const isMyTurn = view.status === 'playing' && view.turn === view.role;
+
+            // Nama & Jumlah Kartu
+            el('my-name-display').textContent = view.myName;
+            el('my-card-count').textContent = `(${view.myHand.length})`;
+            el('opponent-name').textContent = view.oppName;
+            el('opponent-card-count').textContent = `(${view.oppCardCount} kartu)`;
+            el('deck-count').textContent = `${view.deckCount} kartu`;
+
+            // Flag UNO Lawan
+            if (view.oppUno && view.oppCardCount === 1) {
+                el('opponent-uno-badge').classList.remove('hidden');
+            } else {
+                el('opponent-uno-badge').classList.add('hidden');
+            }
+
+            // Indikator Giliran
+            const banner = el('turn-banner');
+            if (view.status === 'waiting') {
+                banner.textContent = 'Menunggu pemain kedua bergabung...';
+                banner.className = 'mb-3 sm:mb-4 px-5 py-1.5 rounded-full bg-yellow-500/20 border border-yellow-400 text-yellow-200 text-xs sm:text-sm font-bold shadow-lg text-center';
+                el('my-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-gray-400';
+                el('opp-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-gray-400';
+                el('helper-text').textContent = 'Bagikan kode room untuk mulai';
+            } else if (view.status === 'playing') {
+                if (isMyTurn) {
+                    banner.textContent = view.hasDrawnThisTurn ? 'Kartu cocok! Mainkan atau Lewati.' : 'GILIRAN ANDA!';
+                    banner.className = 'mb-3 sm:mb-4 px-6 py-1.5 rounded-full bg-[#fdd835] text-black text-xs sm:text-sm font-black shadow-xl text-center';
+                    el('my-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-[#fdd835] animate-ping';
+                    el('opp-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-gray-500';
+                    el('helper-text').textContent = 'Klik kartu menyala atau ambil dari deck';
+                } else {
+                    banner.textContent = `Giliran ${view.oppName}...`;
+                    banner.className = 'mb-3 sm:mb-4 px-5 py-1.5 rounded-full bg-black/50 border border-white/20 text-white/85 text-xs sm:text-sm font-bold shadow-lg text-center';
+                    el('my-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-gray-500';
+                    el('opp-turn-dot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+                    el('helper-text').textContent = `Menunggu ${view.oppName}...`;
+                }
+            }
+
+            // Discard Pile
+            const discardEl = el('discard-pile');
+            discardEl.innerHTML = '';
+            if (view.topCard) {
+                const topEl = createCardElement(view.topCard, 'animate-play-card');
+                discardEl.appendChild(topEl);
+            }
+
+            // Warna Aktif
+            el('active-color-dot').style.backgroundColor = COLOR_HEX[view.activeColor] || '#999';
+            el('active-color-text').textContent = `WARNA: ${COLOR_NAMES[view.activeColor] || '-'}`;
+
+            // Tangan Lawan (Punggung kartu hitam)
+            const oppHandEl = el('opponent-hand');
+            oppHandEl.innerHTML = '';
+            const showCount = Math.min(view.oppCardCount, 12);
+            for (let i = 0; i < showCount; i++) {
+                const back = document.createElement('div');
+                back.className = 'uno-card small back -ml-5 first:ml-0 shadow-md';
+                back.innerHTML = `
+                    <div class="uno-card-inner">
+                        <div class="uno-back-oval"><span class="uno-back-text">UNO</span></div>
+                    </div>
+                `;
+                oppHandEl.appendChild(back);
+            }
+
+            // Tangan Pemain Sendiri
+            const myHandEl = el('player-hand');
+            myHandEl.innerHTML = '';
+            view.myHand.forEach((card, idx) => {
+                const playable = isMyTurn && canPlayCard(card, view.topCard, view.activeColor);
+                const cardEl = createCardElement(card, `hand-card ${playable ? 'playable' : 'unplayable'}`);
+                cardEl.style.zIndex = idx;
+                if (playable) {
+                    cardEl.addEventListener('click', () => {
+                        if (card.color === 'wild') {
+                            pendingWildCardIndex = idx;
+                            el('color-picker-modal').classList.remove('hidden');
+                        } else {
+                            sendAction('playCard', { index: idx, chosenColor: card.color });
+                        }
+                    });
+                }
+                myHandEl.appendChild(cardEl);
+            });
+
+            // Tombol Lewati Giliran (muncul setelah ambil kartu yang bisa dimainkan)
+            if (isMyTurn && view.hasDrawnThisTurn) {
+                el('btn-pass-turn').classList.remove('hidden');
+            } else {
+                el('btn-pass-turn').classList.add('hidden');
+            }
+
+            // Tombol UNO! (aktif jika kartu tersisa 1 atau 2 & belum menekan UNO)
+            if (view.status === 'playing' && view.myHand.length <= 2 && view.myHand.length > 0 && !view.myUno) {
+                el('btn-call-uno').classList.remove('hidden');
+            } else {
+                el('btn-call-uno').classList.add('hidden');
+            }
+
+            // Modal Kemenangan
+            if (view.status === 'finished' && view.winner) {
+                const iWon = view.winner === view.role;
+                el('winner-emoji').textContent = iWon ? '🏆' : '😔';
+                el('winner-title').textContent = iWon ? 'KAMU MENANG!' : 'KALAH!';
+                el('winner-subtitle').textContent = iWon
+                    ? 'Hebat! Kartu Anda habis terlebih dahulu.'
+                    : `${view.oppName} memenangkan pertandingan.`;
+                el('winner-score').textContent = `${view.winnerScore} Poin`;
+                el('winner-modal').classList.remove('hidden');
+                if (iWon) startConfetti();
+            } else {
+                el('winner-modal').classList.add('hidden');
+                stopConfetti();
+            }
+        }
+
+        // ==========================================
+        // EVENT LISTENERS
+        // ==========================================
+        el('btn-create-room').addEventListener('click', createRoom);
+        el('btn-join-room').addEventListener('click', () => joinRoom());
+        el('room-code-input').addEventListener('keyup', (e) => {
+            if (e.key === 'Enter') joinRoom();
+        });
+
+        el('draw-deck').addEventListener('click', () => {
+            if (!currentView || currentView.status !== 'playing') return;
+            if (currentView.turn !== currentView.role) {
+                return showToast('Bukan giliran Anda!', 'error');
+            }
+            if (currentView.hasDrawnThisTurn) {
+                return showToast('Anda sudah mengambil 1 kartu. Mainkan atau lewati.', 'info');
+            }
+            sendAction('drawCard');
+        });
+
+        el('btn-pass-turn').addEventListener('click', () => sendAction('passTurn'));
+        el('btn-call-uno').addEventListener('click', () => sendAction('callUno'));
+        el('btn-rematch').addEventListener('click', () => sendAction('rematch'));
+
+        el('btn-copy-code').addEventListener('click', () => {
+            if (!roomCode) return;
+            copyToClipboard(roomCode, `Kode room "${roomCode}" berhasil disalin!`);
+        });
+
+        el('btn-copy-link').addEventListener('click', () => {
+            if (!roomCode) return;
+            const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+            copyToClipboard(url, 'Link undangan berhasil disalin!');
+        });
+
+        el('btn-toggle-sound').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            el('btn-toggle-sound').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        // Modal Pemilih Warna
+        document.querySelectorAll('.color-choice').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const chosenColor = btn.dataset.color;
+                el('color-picker-modal').classList.add('hidden');
+                if (pendingWildCardIndex !== null) {
+                    const idx = pendingWildCardIndex;
+                    pendingWildCardIndex = null;
+                    sendAction('playCard', { index: idx, chosenColor });
+                }
+            });
+        });
+
+        // Modal Panduan
+        el('btn-open-guide').addEventListener('click', () => el('guide-modal').classList.remove('hidden'));
+        el('btn-close-guide').addEventListener('click', () => el('guide-modal').classList.add('hidden'));
+        el('btn-close-guide-bottom').addEventListener('click', () => el('guide-modal').classList.add('hidden'));
+
+        // Cek URL Parameter ?room=KODE untuk otomatis mengisi kode & bergabung
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const urlRoom = params.get('room');
+            if (urlRoom) {
+                const cleanCode = urlRoom.trim().toUpperCase().slice(0, 6);
+                el('room-code-input').value = cleanCode;
+                showToast(`Kode room ${cleanCode} terdeteksi, menghubungkan...`, 'info');
+                setTimeout(() => joinRoom(cleanCode), 500);
+            }
+        });
+    </script>
+</body>
+</html>
